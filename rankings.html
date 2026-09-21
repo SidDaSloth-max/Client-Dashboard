@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SEO Rankings — Rank & Rent Tracker</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<nav>
+  <span class="logo">📈 Rank &amp; Rent</span>
+  <a href="index.html">Clients</a>
+  <a href="rankings.html" class="active">SEO Rankings</a>
+  <a href="calendar.html">Calendar</a>
+</nav>
+<main>
+  <h1>SEO Rankings</h1>
+  <p class="sub">Track the Google position of each keyword. Lower is better — #1 is the top spot. Update a rank whenever you check.</p>
+
+  <div class="stats" id="stats"></div>
+
+  <div class="card" style="margin-bottom:18px">
+    <b>Add a keyword to track</b>
+    <div class="bar" style="margin:6px 0 0">
+      <select id="newClient"></select>
+      <input class="grow" id="newKeyword" placeholder='Keyword, e.g. "roof repair austin"'>
+      <input id="newRank" type="number" min="1" placeholder="Current rank" style="width:130px">
+      <button class="primary" id="addKw">Add</button>
+    </div>
+  </div>
+
+  <div class="bar">
+    <select id="filter"></select>
+    <input class="grow" id="search" placeholder="Search keywords…">
+  </div>
+
+  <div id="tableWrap"></div>
+</main>
+
+<script src="store.js"></script>
+<script>
+let db = loadDB();
+const $ = id => document.getElementById(id);
+const name = id => (db.clients.find(c => c.id === id) || {}).business || '(deleted client)';
+const last = k => k.history[k.history.length - 1];
+const prev = k => k.history.length > 1 ? k.history[k.history.length - 2] : null;
+
+function setupSelects() {
+  const opts = db.clients.map(c => `<option value="${c.id}">${esc(c.business)}</option>`).join('');
+  $('newClient').innerHTML = opts || '<option value="">Add a client first</option>';
+  $('filter').innerHTML = '<option value="">All clients</option>' + opts;
+  const pre = new URLSearchParams(location.search).get('client');
+  if (pre && db.clients.some(c => c.id === pre)) { $('filter').value = pre; $('newClient').value = pre; }
+}
+
+function render() {
+  const cf = $('filter').value, q = $('search').value.toLowerCase();
+  const all = db.keywords.filter(k => k.history.length);
+  const ranks = all.map(k => last(k).rank);
+  const avg = ranks.length ? (ranks.reduce((a, b) => a + b, 0) / ranks.length).toFixed(1) : '—';
+  $('stats').innerHTML =
+    `<div class="stat"><b>${db.keywords.length}</b><span>Keywords tracked</span></div>
+     <div class="stat"><b>${avg}</b><span>Average position</span></div>
+     <div class="stat"><b>${ranks.filter(r => r === 1).length}</b><span>Ranking #1</span></div>
+     <div class="stat"><b>${ranks.filter(r => r <= 3).length}</b><span>In top 3</span></div>
+     <div class="stat"><b>${ranks.filter(r => r <= 10).length}</b><span>On page 1 (top 10)</span></div>`;
+
+  const rows = db.keywords.filter(k => (!cf || k.clientId === cf) && (!q || k.keyword.toLowerCase().includes(q)))
+    .sort((a, b) => name(a.clientId).localeCompare(name(b.clientId)) || a.keyword.localeCompare(b.keyword));
+
+  if (!rows.length) {
+    $('tableWrap').innerHTML = `<div class="empty">${db.keywords.length ? 'No keywords match.' : 'No keywords yet. Add one above to start tracking.'}</div>`;
+    return;
+  }
+  $('tableWrap').innerHTML = `<table><thead><tr>
+    <th>Client</th><th>Keyword</th><th>Rank</th><th>Change</th><th>Last checked</th><th>Update rank</th><th></th></tr></thead><tbody>` +
+    rows.map(k => {
+      const l = last(k), p = prev(k);
+      let ch = '<span class="flat">new</span>';
+      if (p) {
+        const d = p.rank - l.rank;
+        ch = d > 0 ? `<span class="up">▲ ${d}</span>` : d < 0 ? `<span class="down">▼ ${-d}</span>` : '<span class="flat">— 0</span>';
+      }
+      const hist = k.history.map(h => h.date + ': #' + h.rank).join('\n');
+      return `<tr>
+        <td>${esc(name(k.clientId))}</td>
+        <td>${esc(k.keyword)}</td>
+        <td class="rankno" title="${esc(hist)}">${l ? '#' + l.rank : '—'}</td>
+        <td>${ch}</td>
+        <td>${l ? l.date : ''}</td>
+        <td><input class="rank" type="number" min="1" id="r_${k.id}" placeholder="#" onkeydown="if(event.key==='Enter')upd('${k.id}')">
+            <button class="small" onclick="upd('${k.id}')">Save</button></td>
+        <td><button class="small danger" onclick="del('${k.id}')">✕</button></td></tr>`;
+    }).join('') + '</tbody></table>';
+}
+
+function addRank(k, rank) {
+  const t = today(), l = last(k);
+  if (l && l.date === t) l.rank = rank; else k.history.push({ date: t, rank });
+}
+function upd(id) {
+  const v = parseInt($('r_' + id).value, 10);
+  if (!v || v < 1) return alert('Enter a rank number (1 or higher).');
+  addRank(db.keywords.find(k => k.id === id), v);
+  saveDB(db); render();
+}
+function del(id) {
+  if (!confirm('Stop tracking this keyword?')) return;
+  db.keywords = db.keywords.filter(k => k.id !== id);
+  saveDB(db); render();
+}
+$('addKw').onclick = () => {
+  const cid = $('newClient').value, kw = $('newKeyword').value.trim(), r = parseInt($('newRank').value, 10);
+  if (!cid) return alert('Add a client first on the Clients page.');
+  if (!kw) return alert('Type a keyword.');
+  const k = { id: uid(), clientId: cid, keyword: kw, history: [] };
+  if (r > 0) addRank(k, r);
+  db.keywords.push(k);
+  saveDB(db);
+  $('newKeyword').value = ''; $('newRank').value = '';
+  render();
+};
+$('newKeyword').onkeydown = e => { if (e.key === 'Enter') $('addKw').click(); };
+$('filter').onchange = render;
+$('search').oninput = render;
+setupSelects(); render();
+</script>
+</body>
+</html>

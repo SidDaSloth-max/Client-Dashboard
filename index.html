@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Clients — Rank & Rent Tracker</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<nav>
+  <span class="logo">📈 Rank &amp; Rent</span>
+  <a href="index.html" class="active">Clients</a>
+  <a href="rankings.html">SEO Rankings</a>
+  <a href="calendar.html">Calendar</a>
+</nav>
+<main>
+  <h1>Clients</h1>
+  <p class="sub">Everything about each business you rent sites to, in one place.</p>
+
+  <div class="stats" id="stats"></div>
+
+  <div class="bar">
+    <input class="grow" id="search" placeholder="Search by name, domain, service, area…">
+    <select id="statusFilter">
+      <option value="">All statuses</option>
+      <option>Active</option><option>Lead</option><option>Paused</option>
+    </select>
+    <button class="primary" id="addBtn">+ Add Client</button>
+    <button id="exportBtn" title="Download a backup file">Backup</button>
+    <button id="importBtn">Restore</button>
+    <input type="file" id="importFile" accept=".json" hidden>
+  </div>
+
+  <div id="list" class="grid"></div>
+</main>
+
+<div class="overlay" id="overlay">
+  <div class="modal">
+    <h2 id="modalTitle">Add Client</h2>
+    <form id="form" class="form">
+      <div><label>Business name *</label><input name="business" required></div>
+      <div><label>Owner name</label><input name="owner"></div>
+      <div><label>Website domain</label><input name="domain" placeholder="example.com"></div>
+      <div><label>Email</label><input name="email" type="email"></div>
+      <div><label>Work phone</label><input name="workPhone" type="tel"></div>
+      <div><label>Personal phone</label><input name="personalPhone" type="tel"></div>
+      <div class="full"><label>What they do</label><input name="services" placeholder="e.g. Roof repair and replacement"></div>
+      <div class="full"><label>Specialty</label><input name="specialty" placeholder="e.g. Storm damage, metal roofs"></div>
+      <div><label>Average ticket range</label><input name="ticket" placeholder="e.g. $300 – $1,500"></div>
+      <div><label>Area / customer region</label><input name="area" placeholder="e.g. Austin, TX + 30 miles"></div>
+      <div><label>Status</label>
+        <select name="status"><option>Active</option><option>Lead</option><option>Paused</option></select></div>
+      <div><label>Monthly rent ($)</label><input name="rent" type="number" min="0" step="1"></div>
+      <div class="full"><label>Notes</label><textarea name="notes" rows="3"></textarea></div>
+    </form>
+    <div class="foot">
+      <button id="cancel" type="button">Cancel</button>
+      <button id="save" class="primary" type="button">Save Client</button>
+    </div>
+  </div>
+</div>
+
+<script src="store.js"></script>
+<script>
+let db = loadDB(), editing = null;
+const $ = id => document.getElementById(id);
+const form = $('form');
+
+function render() {
+  const q = $('search').value.toLowerCase(), sf = $('statusFilter').value;
+  const rows = db.clients.filter(c =>
+    (!sf || c.status === sf) &&
+    (!q || Object.values(c).join(' ').toLowerCase().includes(q)));
+
+  const active = db.clients.filter(c => c.status === 'Active');
+  const mrr = active.reduce((s, c) => s + (Number(c.rent) || 0), 0);
+  $('stats').innerHTML =
+    `<div class="stat"><b>${db.clients.length}</b><span>Total clients</span></div>
+     <div class="stat"><b>${active.length}</b><span>Active</span></div>
+     <div class="stat"><b>$${mrr.toLocaleString()}</b><span>Monthly rent (active)</span></div>
+     <div class="stat"><b>${db.keywords.length}</b><span>Keywords tracked</span></div>`;
+
+  if (!rows.length) {
+    $('list').innerHTML = `<div class="empty" style="grid-column:1/-1">${db.clients.length ? 'No clients match your search.' : 'No clients yet. Click <b>+ Add Client</b> to add your first one.'}</div>`;
+    return;
+  }
+  const line = (label, val) => val ? `<div class="row"><i>${label}</i><span>${val}</span></div>` : '';
+  $('list').innerHTML = rows.map(c => {
+    const kws = db.keywords.filter(k => k.clientId === c.id).length;
+    const dom = c.domain ? `<a href="https://${esc(c.domain.replace(/^https?:\/\//, ''))}" target="_blank" rel="noopener">${esc(c.domain)}</a>` : '';
+    return `<div class="card">
+      <div class="top"><h3>${esc(c.business)}</h3><span class="badge ${esc(c.status)}">${esc(c.status)}</span></div>
+      ${line('Owner', esc(c.owner))}
+      ${line('Website', dom)}
+      ${line('Email', c.email ? `<a href="mailto:${esc(c.email)}">${esc(c.email)}</a>` : '')}
+      ${line('Work phone', c.workPhone ? `<a href="tel:${esc(c.workPhone)}">${esc(c.workPhone)}</a>` : '')}
+      ${line('Personal phone', c.personalPhone ? `<a href="tel:${esc(c.personalPhone)}">${esc(c.personalPhone)}</a>` : '')}
+      ${line('What they do', esc(c.services))}
+      ${line('Specialty', esc(c.specialty))}
+      ${line('Avg ticket', esc(c.ticket))}
+      ${line('Area', esc(c.area))}
+      ${line('Rent', c.rent ? '$' + Number(c.rent).toLocaleString() + '/mo' : '')}
+      ${line('Keywords', kws + ' tracked')}
+      ${line('Notes', esc(c.notes))}
+      <div class="actions">
+        <button class="small" onclick="openForm('${c.id}')">Edit</button>
+        <a href="rankings.html?client=${c.id}"><button class="small">SEO Rankings</button></a>
+        <button class="small danger" onclick="del('${c.id}')">Delete</button>
+      </div></div>`;
+  }).join('');
+}
+
+function openForm(id) {
+  editing = id || null;
+  form.reset();
+  $('modalTitle').textContent = id ? 'Edit Client' : 'Add Client';
+  if (id) {
+    const c = db.clients.find(x => x.id === id);
+    for (const el of form.elements) if (el.name) el.value = c[el.name] ?? '';
+  }
+  $('overlay').classList.add('open');
+  form.elements.business.focus();
+}
+function closeForm() { $('overlay').classList.remove('open'); }
+
+function save() {
+  if (!form.reportValidity()) return;
+  const data = {};
+  for (const el of form.elements) if (el.name) data[el.name] = el.value.trim();
+  if (editing) Object.assign(db.clients.find(x => x.id === editing), data);
+  else db.clients.push({ id: uid(), ...data });
+  saveDB(db); closeForm(); render();
+}
+function del(id) {
+  const c = db.clients.find(x => x.id === id);
+  if (!confirm(`Delete ${c.business} and all of its tracked keywords?`)) return;
+  db.clients = db.clients.filter(x => x.id !== id);
+  db.keywords = db.keywords.filter(k => k.clientId !== id);
+  saveDB(db); render();
+}
+
+$('addBtn').onclick = () => openForm();
+$('cancel').onclick = closeForm;
+$('save').onclick = save;
+$('overlay').addEventListener('mousedown', e => { if (e.target === $('overlay')) closeForm(); });
+$('search').oninput = render;
+$('statusFilter').onchange = render;
+$('exportBtn').onclick = exportData;
+$('importBtn').onclick = () => $('importFile').click();
+$('importFile').onchange = e => e.target.files[0] && importData(e.target.files[0]);
+render();
+</script>
+</body>
+</html>

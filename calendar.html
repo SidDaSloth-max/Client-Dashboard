@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Calendar — Rank & Rent Tracker</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<nav>
+  <span class="logo">📈 Rank &amp; Rent</span>
+  <a href="index.html">Clients</a>
+  <a href="rankings.html">SEO Rankings</a>
+  <a href="calendar.html" class="active">Calendar</a>
+</nav>
+<main>
+  <h1>Calendar</h1>
+  <p class="sub">Click any day to write your to-dos. Change the font, size and color, highlight, or underline any text.</p>
+
+  <div class="cal-head">
+    <button id="prev">◀</button>
+    <h2 id="title"></h2>
+    <button id="next">▶</button>
+    <button id="todayBtn">Today</button>
+  </div>
+  <div class="cal" id="cal"></div>
+</main>
+
+<div class="overlay" id="overlay">
+  <div class="modal">
+    <h2 id="dayTitle"></h2>
+    <div class="toolbar" id="toolbar">
+      <select id="font" title="Font">
+        <option value="Arial">Arial</option>
+        <option value="Georgia">Georgia</option>
+        <option value="'Times New Roman'">Times New Roman</option>
+        <option value="'Courier New'">Courier New</option>
+        <option value="Verdana">Verdana</option>
+        <option value="'Trebuchet MS'">Trebuchet</option>
+        <option value="'Comic Sans MS'">Comic Sans</option>
+        <option value="Impact">Impact</option>
+      </select>
+      <select id="size" title="Size">
+        <option value="2">Small</option>
+        <option value="3" selected>Normal</option>
+        <option value="4">Large</option>
+        <option value="5">Larger</option>
+        <option value="6">Huge</option>
+      </select>
+      <button data-cmd="bold" title="Bold"><b>B</b></button>
+      <button data-cmd="italic" title="Italic"><i>I</i></button>
+      <button data-cmd="underline" title="Underline"><u>U</u></button>
+      <label>Text color <input type="color" id="color" value="#dc2626"></label>
+      <label>Highlight <input type="color" id="hilite" value="#fde047"></label>
+      <button id="noHilite" title="Remove highlight">No highlight</button>
+      <button id="clearFmt" title="Clear formatting">Clear</button>
+    </div>
+    <div class="editor" id="editor" contenteditable="true" spellcheck="true"></div>
+    <div class="foot">
+      <button id="clearDay" class="danger">Clear day</button>
+      <button id="done" class="primary">Done</button>
+    </div>
+    <p class="sub" style="margin:10px 0 0;font-size:13px">Saves automatically as you type. Select text first, then pick a font, color or highlight.</p>
+  </div>
+</div>
+
+<script src="store.js"></script>
+<script>
+let db = loadDB();
+const $ = id => document.getElementById(id);
+const editor = $('editor');
+let view = new Date(); view.setDate(1);
+let openDate = null, savedRange = null;
+const MONTHS = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+const iso = (y, m, d) => y + '-' + String(m + 1).padStart(2, '0') + '-' + String(d).padStart(2, '0');
+const isEmpty = h => !h || !h.replace(/<[^>]*>|&nbsp;|\s/g, '');
+
+function render() {
+  const y = view.getFullYear(), m = view.getMonth();
+  $('title').textContent = MONTHS[m] + ' ' + y;
+  let html = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].map(d => `<div class="dow">${d}</div>`).join('');
+  const startDow = new Date(y, m, 1).getDay();
+  const t = today();
+  for (let i = 0; i < 42; i++) {
+    const dt = new Date(y, m, 1 - startDow + i);
+    const key = iso(dt.getFullYear(), dt.getMonth(), dt.getDate());
+    const note = db.notes[key];
+    const has = !isEmpty(note);
+    html += `<div class="day${dt.getMonth() !== m ? ' other' : ''}${key === t ? ' today' : ''}${has ? ' has' : ''}" onclick="openDay('${key}')">
+      <span class="n">${dt.getDate()}</span>${has ? `<div class="prev">${note}</div>` : ''}</div>`;
+    if (i === 34 && dt.getMonth() !== m && new Date(y, m, 1 - startDow + 35).getMonth() !== m) break;
+  }
+  $('cal').innerHTML = html;
+}
+
+function openDay(key) {
+  openDate = key;
+  const [y, m, d] = key.split('-').map(Number);
+  $('dayTitle').textContent = new Date(y, m - 1, d).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
+  editor.innerHTML = db.notes[key] || '';
+  $('overlay').classList.add('open');
+  editor.focus();
+}
+function closeDay() { persist(); $('overlay').classList.remove('open'); openDate = null; render(); }
+function persist() {
+  if (!openDate) return;
+  if (isEmpty(editor.innerHTML)) delete db.notes[openDate]; else db.notes[openDate] = editor.innerHTML;
+  saveDB(db);
+}
+
+// keep the text selection when using dropdowns / color pickers
+document.addEventListener('selectionchange', () => {
+  const s = getSelection();
+  if (s.rangeCount && editor.contains(s.anchorNode)) savedRange = s.getRangeAt(0).cloneRange();
+});
+function restore() {
+  editor.focus();
+  if (savedRange) { const s = getSelection(); s.removeAllRanges(); s.addRange(savedRange); }
+}
+function cmd(name, val) {
+  restore();
+  document.execCommand('styleWithCSS', false, true);
+  document.execCommand(name, false, val);
+  persist();
+}
+
+document.querySelectorAll('[data-cmd]').forEach(b => {
+  b.onmousedown = e => e.preventDefault();
+  b.onclick = () => cmd(b.dataset.cmd);
+});
+$('font').onchange = e => cmd('fontName', e.target.value);
+$('size').onchange = e => cmd('fontSize', e.target.value);
+$('color').oninput = e => cmd('foreColor', e.target.value);
+$('hilite').oninput = e => cmd('hiliteColor', e.target.value);
+$('noHilite').onmousedown = e => e.preventDefault();
+$('noHilite').onclick = () => cmd('hiliteColor', 'transparent');
+$('clearFmt').onmousedown = e => e.preventDefault();
+$('clearFmt').onclick = () => cmd('removeFormat');
+editor.oninput = persist;
+$('done').onclick = closeDay;
+$('clearDay').onclick = () => { if (confirm('Clear everything written on this day?')) { editor.innerHTML = ''; closeDay(); } };
+$('overlay').addEventListener('mousedown', e => { if (e.target === $('overlay')) closeDay(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && openDate) closeDay(); });
+
+$('prev').onclick = () => { view.setMonth(view.getMonth() - 1); render(); };
+$('next').onclick = () => { view.setMonth(view.getMonth() + 1); render(); };
+$('todayBtn').onclick = () => { view = new Date(); view.setDate(1); render(); };
+render();
+</script>
+</body>
+</html>
