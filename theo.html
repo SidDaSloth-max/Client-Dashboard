@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Theo</title>
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="theo.css">
+</head>
+<body>
+<nav>
+  <span class="logo">📈 Rank &amp; Rent</span>
+  <a href="index.html">Clients</a>
+  <a href="rankings.html">SEO Rankings</a>
+  <a href="calendar.html">Calendar</a>
+  <a href="theo.html" class="active">Theo</a>
+</nav>
+<main>
+  <h1>Theo</h1>
+  <p class="sub" id="updated">Loading…</p>
+
+  <form class="bar" id="login" hidden>
+    <input type="password" id="password" placeholder="Theo password" autocomplete="current-password" required>
+    <button class="primary">Open</button>
+  </form>
+
+  <div id="app" hidden>
+    <div class="bar">
+      <span class="grow" id="sources"></span>
+      <button id="refresh">Update now</button>
+    </div>
+    <div id="alerts"></div>
+    <div class="stats" id="totals"></div>
+    <div class="grid" id="sites"></div>
+
+    <section class="card chat">
+      <h3>Ask Theo</h3>
+      <div id="log" aria-live="polite"></div>
+      <form class="bar" id="ask">
+        <input class="grow" id="question" placeholder="How many leads did Alex get this month?" autocomplete="off" required>
+        <button class="primary">Ask</button>
+      </form>
+    </section>
+  </div>
+</main>
+<script src="store.js"></script>
+<script src="theo.js"></script>
+</body>
+</html>
