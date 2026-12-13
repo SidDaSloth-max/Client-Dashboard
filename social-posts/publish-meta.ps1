@@ -43,8 +43,27 @@ foreach($s in $spec.clients){
   $who=if($s.postAs){$s.postAs}else{$s.name}
   $c=$cfg.clients | ? { $_.name -eq $who }
   if(-not $c){ throw "No config entry for '$($s.name)' in meta-config.json" }
-  if(-not (Test-Path $s.image)){ throw "Image not found: $($s.image)" }
+  $isGallery=[bool]$s.images
+  if($isGallery){ foreach($p in $s.images){ if(-not (Test-Path $p)){ throw "Image not found: $p" } } }
+  elseif(-not (Test-Path $s.image)){ throw "Image not found: $($s.image)" }
   "== $($s.name)"
+  if($isGallery){
+    # Gallery / carousel post: an entry with "images": [paths] (2-10 photos) instead of "image"
+    if($DryRun){ "  [dry run] would post a $(@($s.images).Count)-photo gallery to Facebook page $($c.pageId) and Instagram $($c.igUserId)"; "  caption: $($s.postText)"; "  first comment: $($s.firstComment) $($s.hashtags)"; continue }
+    $fbIds=@(); $urls=@()
+    foreach($p in $s.images){ $u=Call POST "$($c.pageId)/photos" @{published='false'} $c.pageToken $p; $fbIds+=$u.id; $urls+=(Get "$($u.id)?fields=images" $c.pageToken).images[0].source }
+    $f=@{message=$s.postText}; for($i=0;$i -lt $fbIds.Count;$i++){ $f["attached_media[$i]"]=('{"media_fbid":"'+$fbIds[$i]+'"}') }
+    $fb=Call POST "$($c.pageId)/feed" $f $c.pageToken $null; $fbPostId=$fb.id
+    "  Facebook gallery posted: $fbPostId"
+    $null=Call POST "$fbPostId/comments" @{message=$s.firstComment} $c.pageToken $null; "  Facebook first comment added"
+    try { $null=Call POST "$fbPostId/likes" @{} $c.pageToken $null; "  Facebook post liked" } catch { Write-Warning "  Could not like the Facebook post: $($_.Exception.Message)" }
+    $kids=@(); foreach($u in $urls){ $k=Call POST "$($c.igUserId)/media" @{image_url=$u;is_carousel_item='true'} $c.pageToken $null; $kids+=$k.id }
+    $par=Call POST "$($c.igUserId)/media" @{media_type='CAROUSEL';children=($kids -join ',');caption=$s.postText} $c.pageToken $null
+    for($n=0;$n -lt 30;$n++){ $st=(Get "$($par.id)?fields=status_code" $c.pageToken).status_code; if($st -eq 'FINISHED'){break}; if($st -eq 'ERROR'){throw 'Instagram carousel processing failed'}; Start-Sleep 3 }
+    $pub=Call POST "$($c.igUserId)/media_publish" @{creation_id=$par.id} $c.pageToken $null
+    "  Instagram gallery posted: $($pub.id)"
+    $null=Call POST "$($pub.id)/comments" @{message=("$($s.firstComment)`n`n$($s.hashtags)")} $c.pageToken $null; "  Instagram first comment added"
+    continue }
   if($DryRun){ "  [dry run] would post $($s.image) to Facebook page $($c.pageId) and Instagram $($c.igUserId)"; "  caption: $($s.postText)"; "  first comment: $($s.firstComment) $($s.hashtags)"; continue }
   # 1) Facebook photo post
   $fb=Call POST "$($c.pageId)/photos" @{message=$s.postText;published='true'} $c.pageToken $s.image

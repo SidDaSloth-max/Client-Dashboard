@@ -15,8 +15,10 @@ if($Logo){
   $g.Clear('Black');$s=[math]::Max($W/$im.Width,$H/$im.Height);$sw=$W/$s;$sh=$H/$s
   $g.DrawImage($im,(New-Object Drawing.Rectangle 0,0,$W,$H),[int](($im.Width-$sw)/2),[int](($im.Height-$sh)/2),[int]$sw,[int]$sh,'Pixel')
 }
+if($Caption){ # no -Caption = plain photo with no text on it
 $f=New-Object Drawing.Font 'Georgia',44,([Drawing.FontStyle]::Bold)
 $sz=$g.MeasureString($Caption,$f);$bw=$sz.Width+80;$bh=$sz.Height+40;$x=($W-$bw)/2;$y=$H-$bh-70
 $g.FillRectangle((New-Object Drawing.SolidBrush ([Drawing.Color]::FromArgb(165,0,0,0))),$x,$y,$bw,$bh)
 $g.DrawString($Caption,$f,[Drawing.Brushes]::White,$x+40,$y+20)
+}
 $bmp.Save($Dst,[Drawing.Imaging.ImageFormat]::Jpeg);$g.Dispose();$bmp.Dispose();$im.Dispose()
