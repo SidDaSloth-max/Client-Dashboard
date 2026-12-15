@@ -17,6 +17,18 @@ const pairMetric = (label, pair, format = n) => metric(label, format(pair.now), 
 const table = (title, head, rows) => rows.length
   ? `<h4>${title}</h4><table><tr>${head.map(h => `<th>${h}</th>`).join('')}</tr>${rows.map(r => `<tr>${r.map(c => `<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</table>` : '';
 
+// Conversion rate = leads / visitors, where a lead is a form submission or a tap on the phone number.
+const leadsOf = (s, k) => (s.forms?.error || !s.forms || s.ga?.error || !s.ga) ? undefined : (s.forms[k === 'now' ? 'now' : 'before'] || 0) + (s.ga.callTaps?.[k] || 0);
+const rate = (leads, visitors) => visitors ? leads / visitors * 100 : undefined;
+const pct1 = v => v === undefined ? '–' : `${v.toFixed(1)}%`;
+function conversion(s) {
+  const now = rate(leadsOf(s, 'now'), s.ga?.visitors?.now), before = rate(leadsOf(s, 'before'), s.ga?.visitors?.before);
+  if (now === undefined) return '';
+  const diff = before === undefined ? 0 : now - before;
+  const arrow = before === undefined ? '' : `<em class="${diff > 0.05 ? 'up' : diff < -0.05 ? 'down' : 'flat'}">${diff > 0.05 ? '▲' : diff < -0.05 ? '▼' : ''} ${Math.abs(diff).toFixed(1)} pts</em>`;
+  return metric('Conversion rate', pct1(now), `${arrow}<small class="flat">${n(leadsOf(s, 'now'))} leads from ${n(s.ga.visitors.now)} visitors</small>`);
+}
+
 function card(s) {
   const metrics = [], notes = [], more = [];
   const part = (data, name, build) => {
@@ -41,6 +53,9 @@ function card(s) {
   if (s.calls?.error) notes.push(`Calls: ${s.calls.error}`);
   else if (s.calls) metrics.push(metric('Calls this month', n(s.calls.calls), `<em class="flat">${n(s.calls.messages)} messages</em>`));
 
+  const conv = conversion(s);
+  if (conv) metrics.splice(Math.min(metrics.length, 4), 0, conv);
+
   return `<article class="card"><div class="top"><h3>${esc(s.name)}</h3><a href="https://${esc(s.domain)}" target="_blank" rel="noopener">${esc(s.domain)}</a></div>
     ${metrics.length ? `<div class="metrics">${metrics.join('')}</div>` : ''}
     ${notes.map(t => `<p class="note">${esc(t)}</p>`).join('')}
@@ -60,8 +75,12 @@ function render(data) {
     const values = data.sites.map(pick).filter(v => v !== undefined);
     return `<div class="stat"><b>${values.length ? n(values.reduce((a, b) => a + b, 0)) : '–'}</b><span>${label} (${values.length} of ${data.sites.length} sites)</span></div>`;
   };
+  // Overall rate only counts sites where both visitors and leads are known.
+  const both = data.sites.filter(s => leadsOf(s, 'now') !== undefined && s.ga.visitors.now);
+  const allLeads = both.reduce((a, s) => a + leadsOf(s, 'now'), 0), allVisitors = both.reduce((a, s) => a + s.ga.visitors.now, 0);
+  const conversionStat = `<div class="stat"><b>${both.length ? pct1(rate(allLeads, allVisitors)) : '–'}</b><span>Conversion rate: ${n(allLeads)} leads from ${n(allVisitors)} visitors (${both.length} of ${data.sites.length} sites)</span></div>`;
   $('totals').innerHTML = total('Page views', s => s.ga?.views?.now) + total('Visitors', s => s.ga?.visitors?.now)
-    + total('Form leads', s => s.forms?.now) + total('Google clicks', s => s.search?.clicks?.now);
+    + total('Form leads', s => s.forms?.now) + conversionStat + total('Google clicks', s => s.search?.clicks?.now);
   $('sites').innerHTML = data.sites.map(card).join('');
 }
 
