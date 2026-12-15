@@ -1,7 +1,7 @@
 // Gathers everything into one "snapshot". Each source fails on its own, so one broken
 // key never blanks the whole dashboard.
 import { SITES } from './sites.mjs';
-import { getJSON, googleToken, findProperties, analytics, searchSites, matchSearchSite, search } from './google.mjs';
+import { getJSON, googleToken, oauthToken, findProperties, analytics, searchSites, matchSearchSite, search } from './google.mjs';
 
 const DAY = 86400000;
 const NETLIFY = 'https://api.netlify.com/api/v1';
@@ -68,14 +68,24 @@ const attempt = async work => {
 
 export async function collect(env, fetch = (...a) => globalThis.fetch(...a)) {
   const source = (ready, start) => ready ? attempt(start) : Promise.resolve(null);
-  const [google, hosting] = await Promise.all([
+  // Search data comes from the owner's own Google sign-in when it is set up (Search Console will not
+  // accept the service account); otherwise it falls back to the service account.
+  const ownSearch = env.GOOGLE_OAUTH_CLIENT_ID && env.GOOGLE_OAUTH_CLIENT_SECRET && env.GOOGLE_OAUTH_REFRESH_TOKEN;
+  const [google, hosting, own] = await Promise.all([
     source(env.GOOGLE_CLIENT_EMAIL && env.GOOGLE_PRIVATE_KEY, async () => {
       const token = await googleToken(fetch, env.GOOGLE_CLIENT_EMAIL, env.GOOGLE_PRIVATE_KEY);
       // Separately, so a problem with one Google product leaves the other working.
-      const [properties, entries] = await Promise.all([attempt(() => findProperties(fetch, token)), attempt(() => searchSites(fetch, token))]);
+      const [properties, entries] = await Promise.all([
+        attempt(() => findProperties(fetch, token)),
+        ownSearch ? Promise.resolve([]) : attempt(() => searchSites(fetch, token)),
+      ]);
       return { token, properties, entries };
     }),
     source(env.NETLIFY_TOKEN, async () => ({ list: await netlifySites(fetch, env.NETLIFY_TOKEN) })),
+    source(ownSearch, async () => {
+      const token = await oauthToken(fetch, env.GOOGLE_OAUTH_CLIENT_ID, env.GOOGLE_OAUTH_CLIENT_SECRET, env.GOOGLE_OAUTH_REFRESH_TOKEN);
+      return { token, entries: await searchSites(fetch, token) };
+    }),
   ]);
   const callsReady = env.CALLS_REDIS_URL && env.CALLS_REDIS_TOKEN;
 
@@ -83,17 +93,21 @@ export async function collect(env, fetch = (...a) => globalThis.fetch(...a)) {
     const result = { key: site.key, name: site.name, domain: site.domain, ga: null, search: null, forms: null, calls: null };
     const jobs = [];
     if (google && !google.error) {
-      const { token, properties, entries } = google;
+      const { token, properties } = google;
       jobs.push(attempt(async () => {
         if (properties.error) throw new Error(properties.error);
         if (!properties[site.ga]) throw new Error(`Theo's Google account cannot see ${site.ga} yet`);
         return analytics(fetch, token, properties[site.ga]);
       }).then(r => { result.ga = r; }));
+    }
+    const searchAuth = ownSearch ? own : google;
+    if (searchAuth) {
       jobs.push(attempt(async () => {
-        if (entries.error) throw new Error(entries.error);
-        const url = matchSearchSite(entries, site.domain);
-        if (!url) throw new Error(`Theo has not been added to Search Console for ${site.domain}`);
-        return search(fetch, token, url);
+        if (searchAuth.error) throw new Error(searchAuth.error);
+        if (searchAuth.entries.error) throw new Error(searchAuth.entries.error);
+        const url = matchSearchSite(searchAuth.entries, site.domain);
+        if (!url) throw new Error(ownSearch ? `Your Google account has no Search Console property for ${site.domain}` : `Theo has not been added to Search Console for ${site.domain}`);
+        return search(fetch, searchAuth.token, url);
       }).then(r => { result.search = r; }));
     }
     if (hosting && !hosting.error) {

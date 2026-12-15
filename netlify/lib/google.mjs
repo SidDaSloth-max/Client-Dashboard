@@ -34,6 +34,17 @@ export async function googleToken(fetch, email, privateKey) {
   return res.access_token;
 }
 
+// Search Console refuses to add new service accounts, so search data can instead be read as the
+// owner's own Google account (read-only), using a refresh token made once in the OAuth Playground.
+export async function oauthToken(fetch, clientId, clientSecret, refreshToken) {
+  const res = await getJSON(fetch, 'https://oauth2.googleapis.com/token', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ grant_type: 'refresh_token', client_id: clientId, client_secret: clientSecret, refresh_token: refreshToken }).toString(),
+  });
+  return res.access_token;
+}
+
 // Finds the Analytics property behind each "G-..." ID, so nobody has to copy property numbers.
 export async function findProperties(fetch, token) {
   const headers = { Authorization: `Bearer ${token}` };
