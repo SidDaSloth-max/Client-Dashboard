@@ -43,6 +43,7 @@ function card(s) {
   });
   part(s.forms, 'Forms', f => {
     metrics.push(pairMetric('Form leads', { now: f.now, before: f.before }));
+    if (f.testsIgnored) notes.push(`${f.testsIgnored} test submission${f.testsIgnored > 1 ? 's' : ''} ignored`);
     if (f.leads.length) more.push('<h4>Latest form leads</h4>' + f.leads.map(l =>
       `<div class="lead-row"><b>${esc(l.name || 'No name')}</b> · ${esc(new Date(l.date).toLocaleDateString())} · ${esc(l.form)}<br>${esc([l.phone, l.email].filter(Boolean).join(' · '))}${l.message ? `<br>${esc(l.message)}` : ''}</div>`).join(''));
   });
@@ -51,7 +52,7 @@ function card(s) {
     more.push(table('What people searched', ['Search', 'Clicks', 'Seen', 'Position'], g.queries.map(q => [q.query, n(q.clicks), n(q.impressions), q.position])));
   });
   if (s.calls?.error) notes.push(`Calls: ${s.calls.error}`);
-  else if (s.calls) metrics.push(metric('Calls this month', n(s.calls.calls), `<em class="flat">${n(s.calls.messages)} messages</em>`));
+  else if (s.calls) metrics.push(metric('Callers this month', n(s.calls.callers), `<em class="flat">${n(s.calls.messages)} messages${s.calls.testsIgnored ? ` · ${s.calls.testsIgnored} test ignored` : ''}</em>`));
 
   const conv = conversion(s);
   if (conv) metrics.splice(Math.min(metrics.length, 4), 0, conv);

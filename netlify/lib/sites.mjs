@@ -9,3 +9,12 @@ export const SITES = [
   { key: 'brians', name: "Brian's Plumbing & Heating", domain: 'briansplumbingheating.com', ga: 'G-GZ6F2VEHD2' },
   { key: 'fettair', name: 'Fettair Media', domain: 'fettairmedia.com', ga: 'G-D44MKQYPPK' },
 ];
+
+// Your own test submissions and test calls. Theo ignores anything that matches, so it never counts as a lead.
+// To hide more, add to these lists. Phone numbers are written with the country code, e.g. +13605550123.
+export const TESTS = {
+  emails: ['bdilger36@gmail.com'],           // also anything ending in @example.com
+  phones: ['+13603164776'],                  // also any 555-555-01xx number
+  names: /^(ben|benjamin|claude|test)\b|\bdilger\b|\btest\b/i,
+  messages: /please ignore|test submission|\btest\b/i,
+};

@@ -1,6 +1,6 @@
 // Gathers everything into one "snapshot". Each source fails on its own, so one broken
 // key never blanks the whole dashboard.
-import { SITES } from './sites.mjs';
+import { SITES, TESTS } from './sites.mjs';
 import { getJSON, googleToken, oauthToken, findProperties, analytics, searchSites, matchSearchSite, search } from './google.mjs';
 
 const DAY = 86400000;
@@ -8,6 +8,21 @@ const NETLIFY = 'https://api.netlify.com/api/v1';
 
 export async function netlifySites(fetch, token) {
   return getJSON(fetch, `${NETLIFY}/sites?per_page=100&filter=all`, { headers: { Authorization: `Bearer ${token}` } });
+}
+
+const digits = v => String(v ?? '').replace(/\D/g, '');
+const last10 = v => digits(v).slice(-10);
+
+// True when a form entry is one of the owner's own tests.
+export function isTestLead(s) {
+  const d = s.data || {};
+  const email = String(d.email || s.email || '').trim().toLowerCase();
+  const phone = last10(d.phone);
+  const name = String(d.name || s.name || '').trim();
+  const message = String(d.message || d.details || '');
+  return TESTS.emails.includes(email) || email.endsWith('@example.com')
+    || (phone && (TESTS.phones.some(p => last10(p) === phone) || /^55555501\d\d$/.test(phone)))
+    || TESTS.names.test(name) || TESTS.messages.test(message);
 }
 
 export async function forms(fetch, token, siteId, now = Date.now()) {
@@ -19,13 +34,16 @@ export async function forms(fetch, token, siteId, now = Date.now()) {
   }
   const age = s => (now - Date.parse(s.created_at)) / DAY;
   const isFeedback = s => /feedback/i.test(s.form_name || '');
-  const recent = all.filter(s => age(s) <= 28);
+  const tests = all.filter(isTestLead);
+  const real = all.filter(s => !isTestLead(s));
+  const recent = real.filter(s => age(s) <= 28);
   const leads = recent.filter(s => !isFeedback(s));
   const clip = (v, n = 120) => String(v ?? '').slice(0, n);
   return {
     now: leads.length,
-    before: all.filter(s => age(s) > 28 && age(s) <= 56 && !isFeedback(s)).length,
+    before: real.filter(s => age(s) > 28 && age(s) <= 56 && !isFeedback(s)).length,
     feedback: recent.length - leads.length,
+    testsIgnored: tests.filter(s => age(s) <= 28).length,
     leads: leads.sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at)).slice(0, 15).map(s => {
       const d = s.data || {};
       return {
@@ -37,17 +55,23 @@ export async function forms(fetch, token, siteId, now = Date.now()) {
 }
 
 // Calls answered through the AI receptionist, read from its database (it counts by calendar month).
+const sha = async v => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(v)))].map(b => b.toString(16).padStart(2, '0')).join('').slice(0, 20);
+
 export async function calls(fetch, url, token, slug, today = new Date()) {
   const month = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Los_Angeles', year: 'numeric', month: '2-digit' }).format(today).slice(0, 7);
+  const testHashes = await Promise.all(TESTS.phones.map(sha));
   const res = await getJSON(fetch, `${url}/pipeline`, {
     method: 'POST', headers: { Authorization: `Bearer ${token}` },
-    body: JSON.stringify([['SCARD', `calls:${slug}:${month}`], ['SCARD', `callers:${slug}:${month}`], ['HGET', `hits:${slug}:${month}`, 'messages']]),
+    body: JSON.stringify([['SCARD', `calls:${slug}:${month}`], ['SCARD', `callers:${slug}:${month}`], ['HGET', `hits:${slug}:${month}`, 'messages'],
+      ...testHashes.map(h => ['SISMEMBER', `callers:${slug}:${month}`, h])]),
   });
-  const [total, callers, messages] = res.map(r => {
+  const [total, callers, messages, ...testHits] = res.map(r => {
     if (r.error) throw new Error(r.error);
     return Number(r.result || 0);
   });
-  return { month, calls: total, callers, messages };
+  // Calls are stored as ids with no caller, so the count we can clean is unique callers.
+  const tests = testHits.reduce((a, b) => a + b, 0);
+  return { month, calls: total, callers: callers - tests, testsIgnored: tests, messages };
 }
 
 export function alerts(sites, now = Date.now()) {
