@@ -7,7 +7,7 @@ export const SITES = [
   { key: 'alexs-cords', name: "Alex's Cords and Bundles", domain: 'alexscordsbundles.com', ga: 'G-GRHXFN2FMH', calls: 'alexs-cords' },
   { key: 'castle', name: 'Castle Coordinating', domain: 'castlecoordinating.com', ga: 'G-0M2VTC16CK' },
   { key: 'brians', name: "Brian's Plumbing & Heating", domain: 'briansplumbingheating.com', ga: 'G-GZ6F2VEHD2' },
-  { key: 'fettair', name: 'Fettair Media', domain: 'fettairmedia.com', ga: 'G-D44MKQYPPK' },
+  { key: 'fettair', name: 'Fettair Media', domain: 'fettair.com', ga: 'G-D44MKQYPPK' },
 ];
 
 // Your own test submissions and test calls. Theo ignores anything that matches, so it never counts as a lead.
