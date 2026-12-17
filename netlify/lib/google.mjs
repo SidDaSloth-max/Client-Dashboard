@@ -120,7 +120,7 @@ export async function search(fetch, token, siteUrl, today = new Date()) {
   });
   // Search Console runs about three days behind.
   const [now, before, queries, maps] = await Promise.all([
-    query(30, 3), query(58, 31), query(30, 3, { dimensions: ['query'], rowLimit: 8 }),
+    query(30, 3), query(58, 31), query(30, 3, { dimensions: ['query'], rowLimit: 12 }),
     getJSON(fetch, `${site}/sitemaps`, { headers }),
   ]);
   const pair = k => ({ now: now.rows?.[0]?.[k] || 0, before: before.rows?.[0]?.[k] || 0 });

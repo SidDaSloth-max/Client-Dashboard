@@ -31,6 +31,7 @@ function conversion(s) {
 
 function card(s) {
   const metrics = [], notes = [], more = [];
+  let keywords = '';
   const part = (data, name, build) => {
     if (!data) notes.push(`${name}: not connected yet`);
     else if (data.error) notes.push(`${name}: ${data.error}`);
@@ -49,7 +50,10 @@ function card(s) {
   });
   part(s.search, 'Search', g => {
     metrics.push(pairMetric('Google clicks', g.clicks), pairMetric('Google impressions', g.impressions));
-    more.push(table('What people searched', ['Search', 'Clicks', 'Seen', 'Position'], g.queries.map(q => [q.query, n(q.clicks), n(q.impressions), q.position])));
+    // The best few keywords sit on the card itself; the rest are in Details.
+    if (g.queries.length) keywords = '<div class="keywords"><h4>Searches bringing people in</h4>' + g.queries.slice(0, 5).map(q =>
+      `<div class="kw"><span>${esc(q.query)}</span><b>${n(q.clicks)} ${q.clicks === 1 ? 'click' : 'clicks'}</b><small>seen ${n(q.impressions)}× · Google rank ${esc(q.position)}</small></div>`).join('') + '</div>';
+    if (g.queries.length > 5) more.push(table('More searches', ['Search', 'Clicks', 'Seen', 'Position'], g.queries.slice(5).map(q => [q.query, n(q.clicks), n(q.impressions), q.position])));
   });
   if (s.calls?.error) notes.push(`Calls: ${s.calls.error}`);
   else if (s.calls) metrics.push(metric('Callers this month', n(s.calls.callers), `<em class="flat">${n(s.calls.messages)} messages${s.calls.testsIgnored ? ` · ${s.calls.testsIgnored} test ignored` : ''}</em>`));
@@ -59,6 +63,7 @@ function card(s) {
 
   return `<article class="card"><div class="top"><h3>${esc(s.name)}</h3><a href="https://${esc(s.domain)}" target="_blank" rel="noopener">${esc(s.domain)}</a></div>
     ${metrics.length ? `<div class="metrics">${metrics.join('')}</div>` : ''}
+    ${keywords}
     ${notes.map(t => `<p class="note">${esc(t)}</p>`).join('')}
     ${more.join('') ? `<details><summary>Details</summary>${more.join('')}</details>` : ''}</article>`;
 }
